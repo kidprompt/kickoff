@@ -79,20 +79,43 @@ function separatePlayers(p1, p2) {
   p2.y = clamp(p2.y + ny * push, PLAYER_RADIUS, FIELD_H - PLAYER_RADIUS)
 }
 
-function kickBall(player, ball) {
+// Doesn't touch the ball directly — returns the contact's effect, or null if
+// the player isn't touching it, so the caller can combine both players'
+// contacts fairly (see applyKicks) instead of one silently overwriting the
+// other whenever both are touching the ball at once.
+function computeKick(player, ball) {
   const dx = ball.x - player.x
   const dy = ball.y - player.y
   const dist = Math.hypot(dx, dy) || 0.01
   const minDist = PLAYER_RADIUS + BALL_RADIUS
-  if (dist >= minDist) return
+  if (dist >= minDist) return null
 
   const nx = dx / dist
   const ny = dy / dist
   const overlap = minDist - dist
-  ball.x += nx * overlap
-  ball.y += ny * overlap
-  ball.vx = nx * KICK_POWER + player.vx * 0.5
-  ball.vy = ny * KICK_POWER + player.vy * 0.5
+  return {
+    pushX: nx * overlap,
+    pushY: ny * overlap,
+    vx: nx * KICK_POWER + player.vx * 0.5,
+    vy: ny * KICK_POWER + player.vy * 0.5,
+  }
+}
+
+function applyKicks(ball, kick1, kick2) {
+  if (kick1 && kick2) {
+    // 50/50 ball: average both contacts instead of letting whichever kick
+    // runs second win outright.
+    ball.x += (kick1.pushX + kick2.pushX) / 2
+    ball.y += (kick1.pushY + kick2.pushY) / 2
+    ball.vx = (kick1.vx + kick2.vx) / 2
+    ball.vy = (kick1.vy + kick2.vy) / 2
+  } else if (kick1 || kick2) {
+    const kick = kick1 || kick2
+    ball.x += kick.pushX
+    ball.y += kick.pushY
+    ball.vx = kick.vx
+    ball.vy = kick.vy
+  }
 }
 
 // Returns 'player1' | 'player2' | null (which side scored)
@@ -306,8 +329,7 @@ export default function App() {
         movePlayer(s.player1, key1.dx + touchDir1.current.x, key1.dy + touchDir1.current.y)
         movePlayer(s.player2, key2.dx + touchDir2.current.x, key2.dy + touchDir2.current.y)
         separatePlayers(s.player1, s.player2)
-        kickBall(s.player1, s.ball)
-        kickBall(s.player2, s.ball)
+        applyKicks(s.ball, computeKick(s.player1, s.ball), computeKick(s.player2, s.ball))
         const scorer = updateBall(s.ball)
 
         if (scorer) {
