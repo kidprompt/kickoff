@@ -1,0 +1,274 @@
+import { useEffect, useRef, useState } from 'react'
+import './App.css'
+
+const FIELD_W = 800
+const FIELD_H = 500
+const GOAL_HEIGHT = 140
+const GOAL_TOP = (FIELD_H - GOAL_HEIGHT) / 2
+const GOAL_BOTTOM = GOAL_TOP + GOAL_HEIGHT
+const PLAYER_RADIUS = 18
+const BALL_RADIUS = 10
+const PLAYER_SPEED = 4.2
+const KICK_POWER = 5.5
+const WIN_SCORE = 5
+const GOAL_PAUSE_MS = 1200
+
+const START = {
+  player1: { x: 150, y: FIELD_H / 2, vx: 0, vy: 0 },
+  player2: { x: FIELD_W - 150, y: FIELD_H / 2, vx: 0, vy: 0 },
+  ball: { x: FIELD_W / 2, y: FIELD_H / 2, vx: 0, vy: 0 },
+}
+
+function freshState() {
+  return {
+    player1: { ...START.player1 },
+    player2: { ...START.player2 },
+    ball: { ...START.ball },
+  }
+}
+
+const KEYS = {
+  player1: { up: 'w', down: 's', left: 'a', right: 'd' },
+  player2: { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' },
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value))
+}
+
+function movePlayer(player, keysDown, keyMap) {
+  let dx = 0
+  let dy = 0
+  if (keysDown.has(keyMap.up)) dy -= 1
+  if (keysDown.has(keyMap.down)) dy += 1
+  if (keysDown.has(keyMap.left)) dx -= 1
+  if (keysDown.has(keyMap.right)) dx += 1
+
+  if (dx !== 0 && dy !== 0) {
+    dx *= Math.SQRT1_2
+    dy *= Math.SQRT1_2
+  }
+
+  player.vx = dx * PLAYER_SPEED
+  player.vy = dy * PLAYER_SPEED
+  player.x = clamp(player.x + player.vx, PLAYER_RADIUS, FIELD_W - PLAYER_RADIUS)
+  player.y = clamp(player.y + player.vy, PLAYER_RADIUS, FIELD_H - PLAYER_RADIUS)
+}
+
+function kickBall(player, ball) {
+  const dx = ball.x - player.x
+  const dy = ball.y - player.y
+  const dist = Math.hypot(dx, dy) || 0.01
+  const minDist = PLAYER_RADIUS + BALL_RADIUS
+  if (dist >= minDist) return
+
+  const nx = dx / dist
+  const ny = dy / dist
+  const overlap = minDist - dist
+  ball.x += nx * overlap
+  ball.y += ny * overlap
+  ball.vx = nx * KICK_POWER + player.vx * 0.5
+  ball.vy = ny * KICK_POWER + player.vy * 0.5
+}
+
+// Returns 'player1' | 'player2' | null (which side scored)
+function updateBall(ball) {
+  ball.x += ball.vx
+  ball.y += ball.vy
+  ball.vx *= 0.985
+  ball.vy *= 0.985
+
+  if (ball.y - BALL_RADIUS < 0) {
+    ball.y = BALL_RADIUS
+    ball.vy *= -0.8
+  } else if (ball.y + BALL_RADIUS > FIELD_H) {
+    ball.y = FIELD_H - BALL_RADIUS
+    ball.vy *= -0.8
+  }
+
+  const inGoalMouth = ball.y > GOAL_TOP && ball.y < GOAL_BOTTOM
+
+  if (ball.x - BALL_RADIUS < 0) {
+    if (inGoalMouth) return 'player2'
+    ball.x = BALL_RADIUS
+    ball.vx *= -0.8
+  } else if (ball.x + BALL_RADIUS > FIELD_W) {
+    if (inGoalMouth) return 'player1'
+    ball.x = FIELD_W - BALL_RADIUS
+    ball.vx *= -0.8
+  }
+  return null
+}
+
+function drawField(ctx) {
+  ctx.fillStyle = '#2e8b3d'
+  ctx.fillRect(0, 0, FIELD_W, FIELD_H)
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+  ctx.lineWidth = 3
+  ctx.strokeRect(4, 4, FIELD_W - 8, FIELD_H - 8)
+
+  ctx.beginPath()
+  ctx.moveTo(FIELD_W / 2, 4)
+  ctx.lineTo(FIELD_W / 2, FIELD_H - 4)
+  ctx.stroke()
+
+  ctx.beginPath()
+  ctx.arc(FIELD_W / 2, FIELD_H / 2, 60, 0, Math.PI * 2)
+  ctx.stroke()
+
+  ctx.strokeRect(0, GOAL_TOP, 40, GOAL_HEIGHT)
+  ctx.strokeRect(FIELD_W - 40, GOAL_TOP, 40, GOAL_HEIGHT)
+
+  ctx.fillStyle = 'rgba(255,255,255,0.25)'
+  ctx.fillRect(0, GOAL_TOP, 8, GOAL_HEIGHT)
+  ctx.fillRect(FIELD_W - 8, GOAL_TOP, 8, GOAL_HEIGHT)
+}
+
+function drawPlayer(ctx, player, color) {
+  ctx.beginPath()
+  ctx.arc(player.x, player.y, PLAYER_RADIUS, 0, Math.PI * 2)
+  ctx.fillStyle = color
+  ctx.fill()
+  ctx.lineWidth = 2
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)'
+  ctx.stroke()
+}
+
+function drawBall(ctx, ball) {
+  ctx.beginPath()
+  ctx.arc(ball.x, ball.y, BALL_RADIUS, 0, Math.PI * 2)
+  ctx.fillStyle = '#fff'
+  ctx.fill()
+  ctx.lineWidth = 1.5
+  ctx.strokeStyle = '#222'
+  ctx.stroke()
+}
+
+export default function App() {
+  const canvasRef = useRef(null)
+  const stateRef = useRef(freshState())
+  const keysDown = useRef(new Set())
+  const pauseUntilRef = useRef(0)
+  const [score, setScore] = useState({ player1: 0, player2: 0 })
+  const [winner, setWinner] = useState(null)
+  const [flash, setFlash] = useState(null)
+
+  const scoreRef = useRef(score)
+  const winnerRef = useRef(winner)
+  scoreRef.current = score
+  winnerRef.current = winner
+
+  function resetPositions() {
+    stateRef.current = freshState()
+  }
+
+  function handleNewMatch() {
+    resetPositions()
+    setScore({ player1: 0, player2: 0 })
+    setWinner(null)
+    setFlash(null)
+    pauseUntilRef.current = 0
+  }
+
+  useEffect(() => {
+    function onKeyDown(e) {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault()
+      }
+      keysDown.current.add(e.key)
+    }
+    function onKeyUp(e) {
+      keysDown.current.delete(e.key)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+    }
+  }, [])
+
+  useEffect(() => {
+    const ctx = canvasRef.current.getContext('2d')
+    let frameId
+
+    function loop(now) {
+      const s = stateRef.current
+      const paused = winnerRef.current || now < pauseUntilRef.current
+
+      if (!paused) {
+        movePlayer(s.player1, keysDown.current, KEYS.player1)
+        movePlayer(s.player2, keysDown.current, KEYS.player2)
+        kickBall(s.player1, s.ball)
+        kickBall(s.player2, s.ball)
+        const scorer = updateBall(s.ball)
+
+        if (scorer) {
+          const nextScore = {
+            ...scoreRef.current,
+            [scorer]: scoreRef.current[scorer] + 1,
+          }
+          setScore(nextScore)
+          setFlash(scorer === 'player1' ? 'Red scores!' : 'Blue scores!')
+          resetPositions()
+          if (nextScore[scorer] >= WIN_SCORE) {
+            setWinner(scorer)
+          } else {
+            pauseUntilRef.current = now + GOAL_PAUSE_MS
+            setTimeout(() => setFlash(null), GOAL_PAUSE_MS)
+          }
+        }
+      }
+
+      drawField(ctx)
+      drawPlayer(ctx, s.player1, '#e63946')
+      drawPlayer(ctx, s.player2, '#3b6fd6')
+      drawBall(ctx, s.ball)
+
+      frameId = requestAnimationFrame(loop)
+    }
+
+    frameId = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(frameId)
+  }, [])
+
+  return (
+    <div className="app">
+      <h1>⚽ Kickoff</h1>
+      <div className="scoreboard">
+        <span className="score red">Red {score.player1}</span>
+        <span className="dash">–</span>
+        <span className="score blue">{score.player2} Blue</span>
+      </div>
+
+      <div className="field-wrap">
+        <canvas ref={canvasRef} width={FIELD_W} height={FIELD_H} />
+        {flash && !winner && <div className="flash">{flash}</div>}
+        {winner && (
+          <div className="overlay">
+            <p className="winner-text">
+              {winner === 'player1' ? '🔴 Red' : '🔵 Blue'} wins!
+            </p>
+            <button className="reset" onClick={handleNewMatch}>
+              Play Again
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="controls">
+        <div>
+          <strong className="red">Red:</strong> W A S D
+        </div>
+        <div>
+          <strong className="blue">Blue:</strong> Arrow Keys
+        </div>
+      </div>
+      <p className="hint">First to {WIN_SCORE} goals wins. Run into the ball to kick it!</p>
+      <button className="reset" onClick={handleNewMatch}>
+        New Match
+      </button>
+    </div>
+  )
+}
