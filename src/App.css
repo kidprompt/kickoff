@@ -107,3 +107,59 @@ canvas {
 .reset:hover {
   background: #16511f;
 }
+
+.joysticks {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+.joystick-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.joystick-label {
+  font-weight: bold;
+  font-size: 0.9rem;
+}
+
+.joystick {
+  width: 100px;
+  height: 100px;
+  border-radius: 50%;
+  border: 3px solid;
+  background: #f0f0f0;
+  touch-action: none;
+  position: relative;
+}
+
+.joystick-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border-radius: 50%;
+  opacity: 0.85;
+}
+
+@media (max-width: 520px) {
+  .app {
+    padding: 1.25rem 1rem 1.5rem;
+    border-width: 4px;
+  }
+
+  .joysticks {
+    gap: 0.5rem;
+  }
+
+  .joystick {
+    width: 84px;
+    height: 84px;
+  }
+}

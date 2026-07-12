@@ -36,17 +36,23 @@ function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value))
 }
 
-function movePlayer(player, keysDown, keyMap) {
+function keyDirection(keysDown, keyMap) {
   let dx = 0
   let dy = 0
   if (keysDown.has(keyMap.up)) dy -= 1
   if (keysDown.has(keyMap.down)) dy += 1
   if (keysDown.has(keyMap.left)) dx -= 1
   if (keysDown.has(keyMap.right)) dx += 1
+  return { dx, dy }
+}
 
-  if (dx !== 0 && dy !== 0) {
-    dx *= Math.SQRT1_2
-    dy *= Math.SQRT1_2
+// dx/dy can come from a keyboard (-1/0/1 each) or a joystick (any value in
+// [-1, 1]) — clamping the combined vector's length handles both the same way.
+function movePlayer(player, dx, dy) {
+  const len = Math.hypot(dx, dy)
+  if (len > 1) {
+    dx /= len
+    dy /= len
   }
 
   player.vx = dx * PLAYER_SPEED
@@ -145,10 +151,79 @@ function drawBall(ctx, ball) {
   ctx.stroke()
 }
 
+const JOYSTICK_RADIUS = 40
+
+// A drag pad for touch (or mouse) movement — writes into dirRef each frame so
+// the game loop can read it the same way it reads keysDown, no state needed.
+function Joystick({ label, color, dirRef }) {
+  const baseRef = useRef(null)
+  const pointerIdRef = useRef(null)
+  const [knob, setKnob] = useState({ x: 0, y: 0 })
+
+  function updateFromPoint(clientX, clientY) {
+    const rect = baseRef.current.getBoundingClientRect()
+    const cx = rect.left + rect.width / 2
+    const cy = rect.top + rect.height / 2
+    let dx = clientX - cx
+    let dy = clientY - cy
+    const dist = Math.hypot(dx, dy)
+    if (dist > JOYSTICK_RADIUS) {
+      dx = (dx / dist) * JOYSTICK_RADIUS
+      dy = (dy / dist) * JOYSTICK_RADIUS
+    }
+    setKnob({ x: dx, y: dy })
+    dirRef.current = { x: dx / JOYSTICK_RADIUS, y: dy / JOYSTICK_RADIUS }
+  }
+
+  function release() {
+    pointerIdRef.current = null
+    setKnob({ x: 0, y: 0 })
+    dirRef.current = { x: 0, y: 0 }
+  }
+
+  return (
+    <div className="joystick-wrap">
+      <span className="joystick-label" style={{ color }}>
+        {label}
+      </span>
+      <div
+        ref={baseRef}
+        className="joystick"
+        style={{ borderColor: color }}
+        onPointerDown={(e) => {
+          e.preventDefault()
+          pointerIdRef.current = e.pointerId
+          e.currentTarget.setPointerCapture(e.pointerId)
+          updateFromPoint(e.clientX, e.clientY)
+        }}
+        onPointerMove={(e) => {
+          if (pointerIdRef.current !== e.pointerId) return
+          updateFromPoint(e.clientX, e.clientY)
+        }}
+        onPointerUp={(e) => {
+          if (pointerIdRef.current !== e.pointerId) return
+          release()
+        }}
+        onPointerCancel={(e) => {
+          if (pointerIdRef.current !== e.pointerId) return
+          release()
+        }}
+      >
+        <div
+          className="joystick-knob"
+          style={{ background: color, transform: `translate(${knob.x}px, ${knob.y}px)` }}
+        />
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   const canvasRef = useRef(null)
   const stateRef = useRef(freshState())
   const keysDown = useRef(new Set())
+  const touchDir1 = useRef({ x: 0, y: 0 })
+  const touchDir2 = useRef({ x: 0, y: 0 })
   const pauseUntilRef = useRef(0)
   const [score, setScore] = useState({ player1: 0, player2: 0 })
   const [winner, setWinner] = useState(null)
@@ -198,8 +273,10 @@ export default function App() {
       const paused = winnerRef.current || now < pauseUntilRef.current
 
       if (!paused) {
-        movePlayer(s.player1, keysDown.current, KEYS.player1)
-        movePlayer(s.player2, keysDown.current, KEYS.player2)
+        const key1 = keyDirection(keysDown.current, KEYS.player1)
+        const key2 = keyDirection(keysDown.current, KEYS.player2)
+        movePlayer(s.player1, key1.dx + touchDir1.current.x, key1.dy + touchDir1.current.y)
+        movePlayer(s.player2, key2.dx + touchDir2.current.x, key2.dy + touchDir2.current.y)
         kickBall(s.player1, s.ball)
         kickBall(s.player2, s.ball)
         const scorer = updateBall(s.ball)
@@ -264,6 +341,11 @@ export default function App() {
         <div>
           <strong className="blue">Blue:</strong> Arrow Keys
         </div>
+      </div>
+
+      <div className="joysticks">
+        <Joystick label="Red" color="#e63946" dirRef={touchDir1} />
+        <Joystick label="Blue" color="#3b6fd6" dirRef={touchDir2} />
       </div>
       <p className="hint">First to {WIN_SCORE} goals wins. Run into the ball to kick it!</p>
       <button className="reset" onClick={handleNewMatch}>
