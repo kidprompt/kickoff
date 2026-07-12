@@ -61,6 +61,24 @@ function movePlayer(player, dx, dy) {
   player.y = clamp(player.y + player.vy, PLAYER_RADIUS, FIELD_H - PLAYER_RADIUS)
 }
 
+// Keeps Red and Blue from passing through each other — without this, one
+// player can just barrel through the other while dribbling the ball.
+function separatePlayers(p1, p2) {
+  const dx = p2.x - p1.x
+  const dy = p2.y - p1.y
+  const dist = Math.hypot(dx, dy) || 0.01
+  const minDist = PLAYER_RADIUS * 2
+  if (dist >= minDist) return
+
+  const nx = dx / dist
+  const ny = dy / dist
+  const push = (minDist - dist) / 2
+  p1.x = clamp(p1.x - nx * push, PLAYER_RADIUS, FIELD_W - PLAYER_RADIUS)
+  p1.y = clamp(p1.y - ny * push, PLAYER_RADIUS, FIELD_H - PLAYER_RADIUS)
+  p2.x = clamp(p2.x + nx * push, PLAYER_RADIUS, FIELD_W - PLAYER_RADIUS)
+  p2.y = clamp(p2.y + ny * push, PLAYER_RADIUS, FIELD_H - PLAYER_RADIUS)
+}
+
 function kickBall(player, ball) {
   const dx = ball.x - player.x
   const dy = ball.y - player.y
@@ -256,11 +274,21 @@ export default function App() {
     function onKeyUp(e) {
       keysDown.current.delete(e.key)
     }
+    // If focus leaves the window while a key is held (clicking elsewhere,
+    // switching tabs/apps), the browser never sends its keyup — without this
+    // that direction would stay "pressed" forever.
+    function clearKeys() {
+      keysDown.current.clear()
+    }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', clearKeys)
+    document.addEventListener('visibilitychange', clearKeys)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', clearKeys)
+      document.removeEventListener('visibilitychange', clearKeys)
     }
   }, [])
 
@@ -277,6 +305,7 @@ export default function App() {
         const key2 = keyDirection(keysDown.current, KEYS.player2)
         movePlayer(s.player1, key1.dx + touchDir1.current.x, key1.dy + touchDir1.current.y)
         movePlayer(s.player2, key2.dx + touchDir2.current.x, key2.dy + touchDir2.current.y)
+        separatePlayers(s.player1, s.player2)
         kickBall(s.player1, s.ball)
         kickBall(s.player2, s.ball)
         const scorer = updateBall(s.ball)
