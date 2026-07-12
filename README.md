@@ -1,7 +1,7 @@
 
 # kickoff
 
-A 2-player local soccer match — Red vs Blue, first to 5 goals wins.
+Style Showdown — a dress-up fashion game. Pick the best themed, color-coordinated outfit each round and beat 3 rival bots over 3 rounds.
 
 ## Running locally
 
